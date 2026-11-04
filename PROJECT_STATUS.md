@@ -34,6 +34,9 @@
 - 旧文書にあった `shogu/customers` と `shogu/cases` は現行実装から確認できず、実データも未確認
 
 ## 直近の変更
+- ログイン許可アカウントにパートさん `soeda@saitoh-sr.com` を追加（2026-11-04、利用者承認済み）。
+  - `index.html` の `ALLOWED_EMAILS` に追加のみ。共有DBのルール（labor-notice-app `database.rules.json`）にも同日追加済み（ルートの読み書き許可）。
+  - portal・expense-app・task-app・estimate-contract-app・labor-notice-app にも同日追加。
 - 編集ポップアップ（`DeliveryModal`）に「ステータス」欄を追加（2026-08-28）。
   - 表示位置：顧問先名の下、提出先リストの上。選択肢は既存の`STATUS_LIST`（対象あり・依頼なし・依頼受付・資料待ち・収集済・集計完了・納品済）の7段階。
   - 対象は処遇改善加算・ベースアップ評価料の編集ポップアップのみ。臨時の補助金（`isRinji`）は区分（行）ごとに個別のステータスを持つため対象外とし、欄自体を非表示。
