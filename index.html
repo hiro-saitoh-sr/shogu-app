@@ -754,18 +754,7 @@ function DeliveryModal({ initial, defaultNendo, allRows, masters, isRinji, isBas
             <div style={{marginBottom:'20px'}}>
               <label style={{fontWeight:'700', display:'block', marginBottom:'5px'}}>ステータス記録</label>
               <div style={{background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:'6px', padding:'8px 12px', fontSize:'14px', color:'#374151'}}>
-                {records.length === 0 ? (
-                  <span style={{color:'#6b7280'}}>記録はまだありません</span>
-                ) : (
-                  <div style={{display:'flex', flexWrap:'wrap', gap:'6px 24px'}}>
-                    {records.map(r => (
-                      <span key={r.status} style={{whiteSpace:'nowrap'}}>
-                        <span style={{fontWeight:'700', color: STATUS_COLORS[r.status] || '#374151'}}>{r.status}</span>
-                        {'　' + fmtDateJa(r.date)}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                <StatusRecordList records={records} />
               </div>
             </div>
           );
@@ -780,23 +769,30 @@ function DeliveryModal({ initial, defaultNendo, allRows, masters, isRinji, isBas
         <div style={{overflowX:'auto', marginBottom:'20px', border:'1px solid #e5e7eb', borderRadius:'6px'}}>
           <table style={{width:'100%', borderCollapse:'collapse', minWidth:'700px', tableLayout:'fixed'}}>
             <colgroup>
-              <col style={{width:'12%'}} />
-              <col style={{width:'15%'}} />
-              <col style={{width:'24%'}} />
-              <col style={{width:'27%'}} />
-              <col style={{width:'18%'}} />
-              <col style={{width:'4%'}} />
+              {(isRinji ? [11, 14, 19, 22, 14, 16, 4] : [12, 15, 24, 27, 18, 4]).map((w, i) => (
+                <col key={i} style={{width: w + '%'}} />
+              ))}
             </colgroup>
             <thead>
               <tr>
-                {['区分','提出先（保険者）','サービス種別','提出先URL','提出期日',''].map(h => (
+                {(isRinji
+                  ? ['区分','提出先（保険者）','サービス種別','提出先URL','提出期日','ステータス','']
+                  : ['区分','提出先（保険者）','サービス種別','提出先URL','提出期日','']
+                ).map(h => (
                   <th key={h} style={thStyle}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {items.map((it, idx) => (
-                <tr key={it.保険者id} style={{borderBottom:'1px solid #f3f4f6'}}>
+              {items.map((it, idx) => {
+                /* 臨時の補助金：保存済みの行のみ、その行の保存済みステータスまでの記録を表示 */
+                const savedItem = isRinji && initial ? (initial.items || []).find(x => x.保険者id === it.保険者id) : null;
+                const itemRecords = savedItem
+                  ? reachedStatusDates(savedItem.status || '対象あり', itemStatusDates(statusDates, initial.グループid, it.保険者id))
+                  : null;
+                return (
+                <React.Fragment key={it.保険者id}>
+                <tr style={{borderBottom: savedItem ? 'none' : '1px solid #f3f4f6'}}>
                   <td style={tdStyle}>
                     {isBaseup ? (
                       <span style={{fontWeight:'700', fontSize:'15px', padding:'4px 8px', display:'inline-block'}}>医療</span>
@@ -818,13 +814,32 @@ function DeliveryModal({ initial, defaultNendo, allRows, masters, isRinji, isBas
                   <td style={tdStyle}>
                     <input type="date" value={it['deadlineDate'] || ''} onChange={e => setItem(idx,'deadlineDate',e.target.value)} style={{width:'100%'}} />
                   </td>
+                  {isRinji && (
+                    <td style={tdStyle}>
+                      <select value={it.status || '対象あり'} onChange={e => setItem(idx,'status',e.target.value)} style={{width:'100%'}}>
+                        {STATUS_LIST.map(s => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </td>
+                  )}
                   <td style={{...tdStyle, textAlign:'center'}}>
                     {items.length > 1 && (
                       <button className="btn btn-danger" style={{padding:'2px 8px', fontSize:'13px'}} onClick={() => removeItem(idx)}>✕</button>
                     )}
                   </td>
                 </tr>
-              ))}
+                {savedItem && (
+                  <tr style={{borderBottom:'1px solid #f3f4f6'}}>
+                    <td colSpan={7} style={{padding:'0 8px 8px 8px'}}>
+                      <div style={{display:'flex', gap:'10px', alignItems:'baseline', background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:'6px', padding:'4px 10px', fontSize:'13px', color:'#374151'}}>
+                        <span style={{fontWeight:'700', whiteSpace:'nowrap'}}>ステータス記録</span>
+                        <StatusRecordList records={itemRecords} />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1041,6 +1056,26 @@ function reachedStatusDates(current, dates) {
   return STATUS_LIST
     .filter((s, i) => i <= idx && s !== '対象あり' && s !== '依頼なし' && d[s])
     .map(s => ({status: s, date: d[s]}));
+}
+/* ステータス記録の一覧表示（読取専用）。記録がなければ「記録はまだありません」 */
+function StatusRecordList({ records }) {
+  if (!records || records.length === 0) return <span style={{color:'#6b7280'}}>記録はまだありません</span>;
+  return (
+    <div style={{display:'flex', flexWrap:'wrap', gap:'6px 24px'}}>
+      {records.map(r => (
+        <span key={r.status} style={{whiteSpace:'nowrap'}}>
+          <span style={{fontWeight:'700', color: STATUS_COLORS[r.status] || '#374151'}}>{r.status}</span>
+          {'　' + fmtDateJa(r.date)}
+        </span>
+      ))}
+    </div>
+  );
+}
+/* 臨時の補助金（区分ごと）の到達日：statusDates[グループid].items[保険者id] */
+function itemStatusDates(statusDates, gid, hid) {
+  const g = (statusDates || {})[gid];
+  const items = g && g.items;
+  return (items && items[hid]) || {};
 }
 
 /* ══════════════════════════════════════════
@@ -1281,9 +1316,15 @@ function DeliveryView({ rows, masters, allMasters, statusMap, statusDates, isRin
     if (newStatus !== undefined) {
       const prevStatus = modal.mode === 'add' ? '対象あり' : ((statusMap || {})[group.グループid] || '対象あり');
       onSave(groupsToFlat(newGroups), {...(statusMap || {}), [group.グループid]: newStatus},
-        newStatus !== prevStatus ? {gid: group.グループid, status: newStatus} : undefined);
+        newStatus !== prevStatus ? [{gid: group.グループid, status: newStatus}] : undefined);
     } else {
-      onSave(groupsToFlat(newGroups));
+      /* 臨時の補助金：区分（行）ごとにステータスが変わった行だけ到達日を記録 */
+      const oldGroup = modal.mode === 'add' ? null : groups.find(g => g.グループid === group.グループid);
+      const changes = (group.items || []).filter(it => {
+        const old = oldGroup ? oldGroup.items.find(x => x.保険者id === it.保険者id) : null;
+        return (it.status || '対象あり') !== ((old && old.status) || '対象あり');
+      }).map(it => ({gid: group.グループid, hid: it.保険者id, status: it.status}));
+      onSave(groupsToFlat(newGroups), undefined, changes.length > 0 ? changes : undefined);
     }
     setModal(null);
   }
@@ -1983,12 +2024,21 @@ function App() {
   function handleMasterRestore(id) {
     db.ref('shogu/masters').set(masters.map(r => r.id === id ? {...r, 契約解除: ''} : r)).catch(e => alert('保存エラー: ' + e.message));
   }
-  function handleDeliverySave(rows, statusData, statusDateChange) {
+  /* 到達日の保存先パス：グループ単位は {gid}/{ステータス}、臨時の補助金（区分ごと）は {gid}/items/{保険者id}/{ステータス} */
+  function statusDatePath(gid, hid, status) {
+    return hid != null
+      ? `shogu/statusDates/${currentDeliveryPath}/${gid}/items/${hid}/${status}`
+      : `shogu/statusDates/${currentDeliveryPath}/${gid}/${status}`;
+  }
+  function handleDeliverySave(rows, statusData, statusDateChanges) {
     saveDeliveryRows(currentDeliveryPath, rows, statusData !== undefined ? statusData : currentStatusMap).catch(e => alert('保存エラー: ' + e.message));
     /* 編集ポップアップでステータスが変わった場合のみ到達日を記録（対象ありは記録しない） */
-    if (statusDateChange && STATUS_DATE_TARGETS.includes(statusDateChange.status)) {
-      db.ref(`shogu/statusDates/${currentDeliveryPath}/${statusDateChange.gid}/${statusDateChange.status}`).set(statusTodayYmd())
-        .catch(e => alert('ステータス記録の保存エラー: ' + e.message));
+    const updates = {};
+    (statusDateChanges || []).forEach(c => {
+      if (STATUS_DATE_TARGETS.includes(c.status)) updates[statusDatePath(c.gid, c.hid, c.status)] = statusTodayYmd();
+    });
+    if (Object.keys(updates).length > 0) {
+      db.ref().update(updates).catch(e => alert('ステータス記録の保存エラー: ' + e.message));
     }
   }
   function handleDeliveryDelete(gid) {
@@ -2011,12 +2061,17 @@ function App() {
       return r;
     });
     saveDeliveryRows(currentDeliveryPath, updated, currentStatusMap).catch(e => alert('保存エラー: ' + e.message));
+    /* 臨時の補助金のバッジ操作（区分ごとのステータス変更）：到達日を記録（対象ありは記録しない） */
+    if (fieldsObj && STATUS_DATE_TARGETS.includes(fieldsObj.status)) {
+      db.ref(statusDatePath(gid, hokenshaId, fieldsObj.status)).set(statusTodayYmd())
+        .catch(e => alert('ステータス記録の保存エラー: ' + e.message));
+    }
   }
   function handleStatusChange(gid, newStatus) {
     /* ステータスと到達日を1回の update でまとめて書き込む（対象ありは日付を記録しない） */
     const updates = { [`shogu/deliveries/${currentDeliveryPath}/status/${gid}`]: newStatus };
     if (STATUS_DATE_TARGETS.includes(newStatus)) {
-      updates[`shogu/statusDates/${currentDeliveryPath}/${gid}/${newStatus}`] = statusTodayYmd();
+      updates[statusDatePath(gid, null, newStatus)] = statusTodayYmd();
     }
     db.ref().update(updates)
       .catch(e => alert('保存エラー: ' + e.message));
