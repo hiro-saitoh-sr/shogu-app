@@ -666,7 +666,7 @@ function itemHasStatus(it) {
 }
 
 /* ── グループ編集モーダル ── */
-function DeliveryModal({ initial, defaultNendo, allRows, masters, isRinji, isBaseup, docType, statusMap, onSave, onClose }) {
+function DeliveryModal({ initial, defaultNendo, allRows, masters, isRinji, isBaseup, docType, statusMap, statusDates, onSave, onClose }) {
   const dateLabel = '納品日';
   const emptyItem = () => ({ 保険者id: Date.now(), 区分: isBaseup ? '医療' : '介護保険', 提出先:'', サービス種別:'', 提出先URL:'', deadlineDate:'' });
 
@@ -745,6 +745,31 @@ function DeliveryModal({ initial, defaultNendo, allRows, masters, isRinji, isBas
             </div>
           )}
         </div>
+
+        {/* ステータス記録（読取専用）：保存済みの現在ステータスまでの到達日 */}
+        {!isRinji && initial && (() => {
+          const savedStatus = (statusMap || {})[initial.グループid] || '対象あり';
+          const records = reachedStatusDates(savedStatus, (statusDates || {})[initial.グループid]);
+          return (
+            <div style={{marginBottom:'20px'}}>
+              <label style={{fontWeight:'700', display:'block', marginBottom:'5px'}}>ステータス記録</label>
+              <div style={{background:'#f9fafb', border:'1px solid #e5e7eb', borderRadius:'6px', padding:'8px 12px', fontSize:'14px', color:'#374151'}}>
+                {records.length === 0 ? (
+                  <span style={{color:'#6b7280'}}>記録はまだありません</span>
+                ) : (
+                  <div style={{display:'flex', flexWrap:'wrap', gap:'6px 24px'}}>
+                    {records.map(r => (
+                      <span key={r.status} style={{whiteSpace:'nowrap'}}>
+                        <span style={{fontWeight:'700', color: STATUS_COLORS[r.status] || '#374151'}}>{r.status}</span>
+                        {'　' + fmtDateJa(r.date)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 提出先リスト */}
         <div style={{display:'flex', alignItems:'center', gap:'10px', marginBottom:'8px'}}>
@@ -994,6 +1019,31 @@ function nextStatus(cur) {
 }
 
 /* ══════════════════════════════════════════
+   ステータス記録（到達日）
+   保存先: shogu/statusDates/{届出パス}/{グループid}/{ステータス名} = 'YYYY-MM-DD'
+   ※ shogu/deliveries/{パス} は saveDeliveryRows が丸ごと上書きするため別ノードに保存する
+══════════════════════════════════════════ */
+const STATUS_DATE_TARGETS = STATUS_LIST.filter(s => s !== '対象あり');
+function todayYmd() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function fmtDateJa(v) {
+  const m = String(v || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日` : '';
+}
+/* 現在のステータスまでに到達済みで記録のある段階を返す。
+   「依頼なし」は依頼受付以降と並ばない別ルートのため、現在が「依頼なし」のときだけ表示する。 */
+function reachedStatusDates(current, dates) {
+  const d = dates || {};
+  if (current === '依頼なし') return d['依頼なし'] ? [{status: '依頼なし', date: d['依頼なし']}] : [];
+  const idx = STATUS_LIST.indexOf(current || '対象あり');
+  return STATUS_LIST
+    .filter((s, i) => i <= idx && s !== '対象あり' && s !== '依頼なし' && d[s])
+    .map(s => ({status: s, date: d[s]}));
+}
+
+/* ══════════════════════════════════════════
    提出先データ Excel出力・インポート
 ══════════════════════════════════════════ */
 const SUBMISSION_EXCEL_HEADERS = ['顧問先ナンバー', '顧問先名', '年度', '区分', 'サービス種別', '提出先（保険者）', '提出先URL', '提出期日'];
@@ -1170,7 +1220,7 @@ function SubmissionImportPreviewModal({ plan, onExecute, onClose }) {
 /* ══════════════════════════════════════════
    届出管理 テーブル
 ══════════════════════════════════════════ */
-function DeliveryView({ rows, masters, allMasters, statusMap, isRinji, isBaseup, docType, selNendo, setSelNendo, onSave, onDelete, onRestore, onGroupDateChange, onItemFieldChange, onStatusChange, planRows, rinjiShoguPlanRows, rinjiBaseupPlanRows }) {
+function DeliveryView({ rows, masters, allMasters, statusMap, statusDates, isRinji, isBaseup, docType, selNendo, setSelNendo, onSave, onDelete, onRestore, onGroupDateChange, onItemFieldChange, onStatusChange, planRows, rinjiShoguPlanRows, rinjiBaseupPlanRows }) {
   const [modal, setModal] = useState(null);
   const [copyModal, setCopyModal] = useState(null); // null | {title, confirmMsg, srcGroups, dstNendo}
   const [bulkDeadlineModal, setBulkDeadlineModal] = useState(false);
@@ -1229,7 +1279,9 @@ function DeliveryView({ rows, masters, allMasters, statusMap, isRinji, isBaseup,
     const others = groups.filter(g => g.グループid !== group.グループid);
     const newGroups = modal.mode === 'add' ? [...groups, group] : [...others, group].sort((a,b) => a.グループid - b.グループid);
     if (newStatus !== undefined) {
-      onSave(groupsToFlat(newGroups), {...(statusMap || {}), [group.グループid]: newStatus});
+      const prevStatus = modal.mode === 'add' ? '対象あり' : ((statusMap || {})[group.グループid] || '対象あり');
+      onSave(groupsToFlat(newGroups), {...(statusMap || {}), [group.グループid]: newStatus},
+        newStatus !== prevStatus ? {gid: group.グループid, status: newStatus} : undefined);
     } else {
       onSave(groupsToFlat(newGroups));
     }
@@ -1670,6 +1722,7 @@ function DeliveryView({ rows, masters, allMasters, statusMap, isRinji, isBaseup,
           isBaseup={isBaseup}
           docType={docType}
           statusMap={statusMap}
+          statusDates={statusDates}
           onSave={handleGroupSave}
           onClose={() => setModal(null)}
         />
@@ -1804,6 +1857,7 @@ function App() {
   const [baseupInterimStatus, setBaseupInterimStatus] = useState({});
   const [baseupReportStatus,  setBaseupReportStatus]  = useState({});
   const [rinjiSubsidyNames,   setRinjiSubsidyNames]   = useState({});
+  const [statusDates,         setStatusDates]         = useState({});
 
   /* ── Firebase リスナー設定（Firebase Auth 確認後に起動） ── */
   useEffect(() => {
@@ -1821,6 +1875,7 @@ function App() {
       baseupInterim: db.ref('shogu/deliveries/baseupInterim'),
       baseupReport: db.ref('shogu/deliveries/baseupReport'),
       rinjiSubsidyNames: db.ref('shogu/rinjiSubsidyNames'),
+      statusDates:  db.ref('shogu/statusDates'),
     };
 
     let listenersActive = false;
@@ -1850,6 +1905,7 @@ function App() {
       refs.baseupInterim.on('value',(snap) => { setBaseupInterim(snapToArray(snap) || []); setBaseupInterimStatus(normalizeStatusMap((snap.val() || {}).status)); }, () => {});
       refs.baseupReport.on('value', (snap) => { setBaseupReport(snapToArray(snap) || []);  setBaseupReportStatus(normalizeStatusMap((snap.val() || {}).status)); }, () => {});
       refs.rinjiSubsidyNames.on('value', (snap) => { setRinjiSubsidyNames(snap.val() || {}); }, () => {});
+      refs.statusDates.on('value', (snap) => { setStatusDates(snap.val() || {}); }, () => {});
     }
 
     // Firebase Auth の状態復元を待ってからリスナーを起動（ページリロード時の権限エラー防止）
@@ -1894,6 +1950,7 @@ function App() {
     }
     return subTab === '計画書' ? rinjiPlanStatus : rinjiReportStatus;
   }, [mainTab, subTab, shoguPlanStatus, shoguReportStatus, rinjiPlanStatus, rinjiReportStatus, baseupPlanStatus, baseupInterimStatus, baseupReportStatus]);
+  const currentStatusDates = (statusDates || {})[currentDeliveryPath] || {};
 
   /* タブごとに顧問先を業種でフィルタリング */
   const deliveryMasters = useMemo(() => {
@@ -1926,8 +1983,13 @@ function App() {
   function handleMasterRestore(id) {
     db.ref('shogu/masters').set(masters.map(r => r.id === id ? {...r, 契約解除: ''} : r)).catch(e => alert('保存エラー: ' + e.message));
   }
-  function handleDeliverySave(rows, statusData) {
+  function handleDeliverySave(rows, statusData, statusDateChange) {
     saveDeliveryRows(currentDeliveryPath, rows, statusData !== undefined ? statusData : currentStatusMap).catch(e => alert('保存エラー: ' + e.message));
+    /* 編集ポップアップでステータスが変わった場合のみ到達日を記録（対象ありは記録しない） */
+    if (statusDateChange && STATUS_DATE_TARGETS.includes(statusDateChange.status)) {
+      db.ref(`shogu/statusDates/${currentDeliveryPath}/${statusDateChange.gid}/${statusDateChange.status}`).set(todayYmd())
+        .catch(e => alert('ステータス記録の保存エラー: ' + e.message));
+    }
   }
   function handleDeliveryDelete(gid) {
     const rows = currentRows.map(r => Number(r['グループid'] ?? r['id'] ?? 0) === gid ? {...r, 取消: '1'} : r);
@@ -1951,7 +2013,12 @@ function App() {
     saveDeliveryRows(currentDeliveryPath, updated, currentStatusMap).catch(e => alert('保存エラー: ' + e.message));
   }
   function handleStatusChange(gid, newStatus) {
-    db.ref(`shogu/deliveries/${currentDeliveryPath}/status/${gid}`).set(newStatus)
+    /* ステータスと到達日を1回の update でまとめて書き込む（対象ありは日付を記録しない） */
+    const updates = { [`shogu/deliveries/${currentDeliveryPath}/status/${gid}`]: newStatus };
+    if (STATUS_DATE_TARGETS.includes(newStatus)) {
+      updates[`shogu/statusDates/${currentDeliveryPath}/${gid}/${newStatus}`] = todayYmd();
+    }
+    db.ref().update(updates)
       .catch(e => alert('保存エラー: ' + e.message));
   }
   function handleRinjiSubsidyNameSave(nendo, name) {
@@ -2083,6 +2150,7 @@ function App() {
             masters={deliveryMasters}
             allMasters={masters}
             statusMap={currentStatusMap}
+            statusDates={currentStatusDates}
             isRinji={mainTab === '臨時の補助金'}
             isBaseup={mainTab === 'ベースアップ評価料'}
             docType={subTab}
