@@ -1024,7 +1024,7 @@ function nextStatus(cur) {
    ※ shogu/deliveries/{パス} は saveDeliveryRows が丸ごと上書きするため別ノードに保存する
 ══════════════════════════════════════════ */
 const STATUS_DATE_TARGETS = STATUS_LIST.filter(s => s !== '対象あり');
-function todayYmd() {
+function statusTodayYmd() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -1987,7 +1987,7 @@ function App() {
     saveDeliveryRows(currentDeliveryPath, rows, statusData !== undefined ? statusData : currentStatusMap).catch(e => alert('保存エラー: ' + e.message));
     /* 編集ポップアップでステータスが変わった場合のみ到達日を記録（対象ありは記録しない） */
     if (statusDateChange && STATUS_DATE_TARGETS.includes(statusDateChange.status)) {
-      db.ref(`shogu/statusDates/${currentDeliveryPath}/${statusDateChange.gid}/${statusDateChange.status}`).set(todayYmd())
+      db.ref(`shogu/statusDates/${currentDeliveryPath}/${statusDateChange.gid}/${statusDateChange.status}`).set(statusTodayYmd())
         .catch(e => alert('ステータス記録の保存エラー: ' + e.message));
     }
   }
@@ -2016,7 +2016,7 @@ function App() {
     /* ステータスと到達日を1回の update でまとめて書き込む（対象ありは日付を記録しない） */
     const updates = { [`shogu/deliveries/${currentDeliveryPath}/status/${gid}`]: newStatus };
     if (STATUS_DATE_TARGETS.includes(newStatus)) {
-      updates[`shogu/statusDates/${currentDeliveryPath}/${gid}/${newStatus}`] = todayYmd();
+      updates[`shogu/statusDates/${currentDeliveryPath}/${gid}/${newStatus}`] = statusTodayYmd();
     }
     db.ref().update(updates)
       .catch(e => alert('保存エラー: ' + e.message));
